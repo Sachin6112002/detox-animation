@@ -20,7 +20,7 @@ body {
   position: relative;
   flex: 1 1 680px;
   width: auto;
-  max-width: 840px;
+  max-width: min(980px, calc(100vh - 64px));
   aspect-ratio: 1;
   min-width: 0;
   background: #ffffff;

@@ -293,25 +293,41 @@ window.addEventListener("DOMContentLoaded", async () => {
     c.height = 128;
     const g = c.getContext("2d");
     g.font = isProductName
-      ? 'italic 600 58px Georgia, "Times New Roman", serif'
+      ? '700 56px system-ui, -apple-system, "Segoe UI", sans-serif'
       : '600 44px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    const productGradient = isProductName ? g.createLinearGradient(48, 0, 464, 0) : null;
+    if (productGradient) {
+      productGradient.addColorStop(0, "#263d32");
+      productGradient.addColorStop(0.55, "#315b24");
+      productGradient.addColorStop(1, "#718d58");
+    }
     const words = text.split(/\s+/);
     const lines = [];
     let cur = "";
+    const maxTextWidth = isProductName ? 432 : 400;
     words.forEach((w) => {
       const test = cur ? `${cur} ${w}` : w;
-      if (cur && g.measureText(test).width > 400) {
+      if (cur && g.measureText(test).width > maxTextWidth) {
         lines.push(cur);
         cur = w;
       } else cur = test;
     });
     if (cur) lines.push(cur);
-    const lh = 52;
-    g.fillStyle = INK;
+    const lh = isProductName ? 54 : 52;
+    g.fillStyle = productGradient || INK;
     g.textAlign = "center";
     g.textBaseline = "middle";
     const top = 64 - ((lines.length - 1) * lh) / 2;
     lines.forEach((l, k) => g.fillText(l, 256, top + k * lh));
+    if (productGradient && lines.length === 1) {
+      g.beginPath();
+      g.moveTo(184, 116);
+      g.lineTo(328, 116);
+      g.strokeStyle = productGradient;
+      g.lineWidth = 3;
+      g.lineCap = "round";
+      g.stroke();
+    }
     const t = new THREE.CanvasTexture(c);
     t.minFilter = THREE.LinearFilter;
     t.generateMipmaps = false;
@@ -321,6 +337,46 @@ window.addEventListener("DOMContentLoaded", async () => {
     s.scale.set(1.9, 0.48, 1);
     s.renderOrder = 8;
     return s;
+  }
+
+  function makeProductNameLabel(text) {
+    const label = makeLabel(text, true);
+    const map = label.material.map;
+    label.material.dispose();
+    const material = new THREE.ShaderMaterial({
+      uniforms: {
+        map: { value: map },
+        uProgress: { value: 0 },
+        uOpacity: { value: 0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `
+        uniform sampler2D map;
+        uniform float uProgress;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        void main() {
+          vec4 glyph = texture2D(map, vUv);
+          float sweep = vUv.x + (0.5 - vUv.y) * 0.2;
+          float revealMask = smoothstep(sweep - 0.035, sweep + 0.035, uProgress);
+          float edge = 1.0 - smoothstep(0.0, 0.08, abs(sweep - uProgress));
+          vec3 color = glyph.rgb + vec3(0.18, 0.62, 0.28) * edge * 0.7;
+          gl_FragColor = vec4(color, glyph.a * revealMask * uOpacity);
+        }`,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+    mesh.scale.set(3.8, 0.72, 1);
+    mesh.renderOrder = 8;
+    return mesh;
   }
 
   // blurred, tinted silhouette of an image -> soft drop shadow (works in every browser)
@@ -805,7 +861,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   /* ------------------------------------------------------------------ *
    *  Scene objects (built after textures load)
    * ------------------------------------------------------------------ */
-  const R = 3.8; // ring radius
+  const R = 4.65; // ring radius
   const ITEM_MAX = 1.15; // largest side of an ingredient image
   const BOTTLE_H = 5.2;
   const BOTTLE_Y = 0;
@@ -955,10 +1011,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     bottleGroup.scale.setScalar(0.6);
     scene.add(bottleGroup);
 
-    productNameLabel = makeLabel(activeProduct().name, true);
+    productNameLabel = makeProductNameLabel(activeProduct().name);
     productNameLabel.scale.set(3.8, 0.72, 1);
-    productNameLabel.position.set(0, BOTTLE_Y - 5.3, 1.3);
-    productNameLabel.renderOrder = 8;
+    productNameLabel.position.set(0, BOTTLE_Y - 3.4, 1.3);
     scene.add(productNameLabel);
 
     shadowPlane = makePlane(
@@ -1135,10 +1190,11 @@ window.addEventListener("DOMContentLoaded", async () => {
     bottleGroup.rotation.x = -pointer.y * (turntable ? 0.08 : 0.025);
     bottleMat.uniforms.uOpacity.value = S.bottleOp;
     bottleMat.uniforms.uShine.value = turntable || !halo ? S.shine : 0.15 + S.turn * 0.9;
-    const nameProgress = showProductName ? S.name : 0;
-    productNameLabel.material.opacity = nameProgress;
-    productNameLabel.position.y = BOTTLE_Y - 5.3 + (1 - nameProgress) * 0.25;
-    productNameLabel.scale.set(3.8 * lerp(0.82, 1, nameProgress), 0.72 * lerp(0.82, 1, nameProgress), 1);
+    const nameProgress = showProductName ? clamp(S.name) : 0;
+    productNameLabel.material.uniforms.uProgress.value = showProductName ? S.name * 1.04 : 0;
+    productNameLabel.material.uniforms.uOpacity.value = nameProgress;
+    productNameLabel.position.y = BOTTLE_Y - 3.15 - (1 - nameProgress) * 0.25;
+    productNameLabel.scale.set(3.8 * lerp(0.9, 1, nameProgress), 0.72 * lerp(0.9, 1, nameProgress), 1);
     shadowPlane.material.opacity = 0.8 * S.shadow;
     shadowPlane.scale.set(lerp(0.25, 1.05, S.shadow), 1, 1);
     contactShadow.material.opacity = S.shadow;
@@ -1181,7 +1237,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     }
 
     if (showProductName) {
-      tl.to(S, { name: 1, duration: 0.85, ease: "back.out(1.7)" }, PRODUCT_START + 0.75);
+      tl.to(S, { name: 1.05, duration: 1.1, ease: "power2.inOut" }, PRODUCT_START + 0.75);
     }
 
     tl.to(S, { aura: 1, duration: 1.2, ease: "sine.out" }, PRODUCT_START)
