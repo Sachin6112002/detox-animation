@@ -18,8 +18,9 @@ body {
 
 .stage {
   position: relative;
-  flex: 0 1 680px;
-  width: min(58vw, 680px);
+  flex: 1 1 680px;
+  width: auto;
+  max-width: 840px;
   aspect-ratio: 1;
   min-width: 0;
   background: #ffffff;
@@ -75,6 +76,8 @@ body {
 .product-library-actions { display: flex; align-items: center; gap: 10px; }
 .product-library-actions .btn { padding: 7px 12px; font-size: 11px; }
 .product-name-label { margin-top: 4px; color: #59645f; font-size: 11px; font-weight: 600; }
+.product-name-toggle { display: flex; align-items: center; gap: 7px; color: #59645f; font-size: 11px; cursor: pointer; }
+.product-name-toggle input { accent-color: #58665e; }
 .product-editor { padding-bottom: 22px; border-bottom: 1px solid #edf0ee; }
 .product-row { display: flex; align-items: center; gap: 16px; }
 .product-preview { width: 62px; height: 72px; object-fit: contain; border: 1px solid #edf0ee; border-radius: 10px; background: #fff; }

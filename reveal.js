@@ -36,6 +36,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   const managerStatusEl = document.getElementById("manager-status");
   const productSelectEl = document.getElementById("product-select");
   const productNameEl = document.getElementById("product-name");
+  const showProductNameEl = document.getElementById("show-product-name");
   const productCountEl = document.getElementById("product-count");
   const stylePositionEl = document.getElementById("product-style-position");
   const styleNameEl = document.getElementById("product-style-name");
@@ -48,6 +49,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     ingredients: DEFAULT_INGREDIENTS.map((item) => ({ ...item })),
     productSrc: PRODUCT_DEFAULT,
     productAnimation: "soft",
+    showProductName: true,
   });
   const isValidProduct = (item) =>
     item &&
@@ -61,6 +63,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       typeof ingredient.src === "string"
     ) &&
     typeof item.productSrc === "string" &&
+    typeof item.showProductName === "boolean" &&
     PRODUCT_STYLES.some((style) => style.id === item.productAnimation);
 
   let products = [];
@@ -68,8 +71,22 @@ window.addEventListener("DOMContentLoaded", async () => {
   let ingredients = [];
   let productSrc = PRODUCT_DEFAULT;
   let productAnimation = "soft";
+  let showProductName = true;
+  let sharedNameSetting = true;
   let supabaseClient;
   const activeProduct = () => products.find((item) => item.id === activeProductId);
+
+  function readLocalProductNamePreference(id) {
+    try {
+      const saved = localStorage.getItem(`ingredient-reveal-show-name-${id}`);
+      if (saved === "true") return true;
+      if (saved === "false") return false;
+      if (saved !== null) setStatus("Ignoring an invalid local product-name preference.", true);
+    } catch (err) {
+      setStatus("Could not read the local product-name preference: " + err.message, true);
+    }
+    return true;
+  }
 
   function readLegacyProducts() {
     try {
@@ -80,10 +97,20 @@ window.addEventListener("DOMContentLoaded", async () => {
           parsed &&
           Array.isArray(parsed.products) &&
           parsed.products.length > 0 &&
-          parsed.products.every(isValidProduct) &&
+          parsed.products
+            .map((item) => item && typeof item === "object"
+              ? { ...item, showProductName: typeof item.showProductName === "boolean" ? item.showProductName : true }
+              : item)
+            .every(isValidProduct) &&
           parsed.products.some((item) => item.id === parsed.activeProductId)
         ) {
-          return { products: parsed.products, activeProductId: parsed.activeProductId };
+          return {
+            products: parsed.products.map((item) => ({
+              ...item,
+              showProductName: typeof item.showProductName === "boolean" ? item.showProductName : true,
+            })),
+            activeProductId: parsed.activeProductId,
+          };
         }
       }
 
@@ -106,6 +133,7 @@ window.addEventListener("DOMContentLoaded", async () => {
             productAnimation: PRODUCT_STYLES.some((style) => style.id === parsed.productAnimation)
               ? parsed.productAnimation
               : "soft",
+            showProductName: true,
           };
           return { products: [product], activeProductId: product.id };
         }
@@ -129,10 +157,22 @@ window.addEventListener("DOMContentLoaded", async () => {
     }
 
     supabaseClient = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
-    const { data, error } = await supabaseClient
+    let result = await supabaseClient
       .from("products")
-      .select("id, name, ingredients, product_src, product_animation, sort_order")
+      .select("id, name, ingredients, product_src, product_animation, show_product_name, sort_order")
       .order("sort_order", { ascending: true });
+    if (
+      result.error &&
+      result.error.message.includes("show_product_name") &&
+      result.error.message.includes("does not exist")
+    ) {
+      sharedNameSetting = false;
+      result = await supabaseClient
+        .from("products")
+        .select("id, name, ingredients, product_src, product_animation, sort_order")
+        .order("sort_order", { ascending: true });
+    }
+    const { data, error } = result;
     if (error) throw new Error(error.message);
     if (!Array.isArray(data)) throw new Error("Supabase returned invalid product data.");
 
@@ -143,6 +183,9 @@ window.addEventListener("DOMContentLoaded", async () => {
         ingredients: row.ingredients,
         productSrc: row.product_src,
         productAnimation: row.product_animation,
+        showProductName: sharedNameSetting
+          ? row.show_product_name
+          : readLocalProductNamePreference(row.id),
       }));
       if (
         !products.every(isValidProduct) ||
@@ -168,7 +211,7 @@ window.addEventListener("DOMContentLoaded", async () => {
         ? imported.activeProductId
         : products[0].id;
     }
-    ({ ingredients, productSrc, productAnimation } = activeProduct());
+    ({ ingredients, productSrc, productAnimation, showProductName } = activeProduct());
   }
 
   try {
@@ -178,6 +221,10 @@ window.addEventListener("DOMContentLoaded", async () => {
     setStatus("Could not load shared products: " + message, true);
     loadingEl.textContent = "Product library could not be loaded. See the status message for details.";
     return;
+  }
+
+  if (!sharedNameSetting) {
+    setStatus("Product-name visibility is saved on this browser only. Run the updated supabase-schema.sql to sync it.");
   }
 
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -194,7 +241,8 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   const scene = new THREE.Scene();
   const FOV = 30;
-  const camZ = 5 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+  const VIEW_HALF_HEIGHT = 6;
+  const camZ = VIEW_HALF_HEIGHT / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100);
   camera.position.set(0, 0, camZ);
 
@@ -239,12 +287,14 @@ window.addEventListener("DOMContentLoaded", async () => {
     return m;
   }
 
-  function makeLabel(text) {
+  function makeLabel(text, isProductName = false) {
     const c = document.createElement("canvas");
     c.width = 512;
     c.height = 128;
     const g = c.getContext("2d");
-    g.font = '600 44px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    g.font = isProductName
+      ? 'italic 600 58px Georgia, "Times New Roman", serif'
+      : '600 44px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
     const words = text.split(/\s+/);
     const lines = [];
     let cur = "";
@@ -324,6 +374,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     ).join("");
     productSelectEl.value = activeProductId;
     productNameEl.value = activeProduct().name;
+    showProductNameEl.checked = showProductName;
     productCountEl.textContent = String(products.length).padStart(2, "0");
     document.getElementById("product-delete").disabled = products.length <= 1;
     productPreviewEl.src = resolveUrl(productSrc);
@@ -385,7 +436,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (!valid) throw new Error("The selected file is not a usable image.");
   }
 
-  const safeStoragePart = (value) => String(value).replace(/[^a-z0-9._-]/gi, "_") || "image";
+  function safeStoragePart(value) {
+    return String(value).replace(/[^a-z0-9._-]/gi, "_") || "image";
+  }
 
   async function uploadImageIfNeeded(src, path) {
     if (!src.startsWith("data:image/")) return src;
@@ -422,6 +475,7 @@ window.addEventListener("DOMContentLoaded", async () => {
         ingredients: savedProduct.ingredients,
         product_src: savedProduct.productSrc,
         product_animation: savedProduct.productAnimation,
+        ...(sharedNameSetting ? { show_product_name: savedProduct.showProductName } : {}),
         sort_order: sortOrder,
         updated_at: new Date().toISOString(),
       });
@@ -523,6 +577,37 @@ window.addEventListener("DOMContentLoaded", async () => {
     play();
   }
 
+  async function saveProductNameVisibility(show) {
+    if (!sharedNameSetting) {
+      try {
+        localStorage.setItem(`ingredient-reveal-show-name-${activeProductId}`, String(show));
+      } catch (err) {
+        setStatus("Could not save the local product-name preference: " + err.message, true);
+        renderManager();
+        return;
+      }
+      const updatedProduct = { ...activeProduct(), showProductName: show };
+      products = products.map((item) => item.id === activeProductId ? updatedProduct : item);
+      showProductName = show;
+      renderManager();
+      setStatus("Saved on this browser only. Run the updated supabase-schema.sql to sync this setting.");
+      play();
+      return;
+    }
+
+    const index = products.findIndex((item) => item.id === activeProductId);
+    const updatedProduct = await saveProduct({ ...activeProduct(), showProductName: show }, index);
+    if (!updatedProduct) {
+      renderManager();
+      return;
+    }
+    products = products.map((item) => item.id === activeProductId ? updatedProduct : item);
+    showProductName = show;
+    renderManager();
+    setStatus(show ? "Product name animation enabled." : "Product name animation disabled.");
+    play();
+  }
+
   function cycleAnimationStyle(direction) {
     const currentIndex = PRODUCT_STYLES.findIndex((style) => style.id === productAnimation);
     const nextIndex = (currentIndex + direction + PRODUCT_STYLES.length) % PRODUCT_STYLES.length;
@@ -548,7 +633,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       setStatus("Could not save the selected product preference: " + err.message, true);
     }
     activeProductId = id;
-    ({ ingredients, productSrc, productAnimation } = selected);
+    ({ ingredients, productSrc, productAnimation, showProductName } = selected);
     renderManager();
     setStatus(`${selected.name} selected.`);
     try {
@@ -559,6 +644,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   }
 
   productSelectEl.addEventListener("change", (event) => activateProduct(event.target.value));
+  showProductNameEl.addEventListener("change", () => saveProductNameVisibility(showProductNameEl.checked));
   productNameEl.addEventListener("change", async () => {
     const name = productNameEl.value.trim();
     if (!name) {
@@ -588,7 +674,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (!savedProduct) return;
     products = [...products, savedProduct];
     activeProductId = savedProduct.id;
-    ({ ingredients, productSrc, productAnimation } = savedProduct);
+    ({ ingredients, productSrc, productAnimation, showProductName } = savedProduct);
     renderManager();
     setStatus("Product created.");
     try {
@@ -607,7 +693,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     const nextProduct = updatedProducts[0];
     products = updatedProducts;
     activeProductId = nextProduct.id;
-    ({ ingredients, productSrc, productAnimation } = nextProduct);
+    ({ ingredients, productSrc, productAnimation, showProductName } = nextProduct);
     renderManager();
     setStatus(
       cleanupError
@@ -703,13 +789,13 @@ window.addEventListener("DOMContentLoaded", async () => {
   const S = {
     intro: 1, ringIn: 0, rot: 0, labels: 1, gather: 0, release: 0,
     aura: 0, burst: 0,
-    bottleOp: 0, bottle: 0, turn: 0, shadow: 0, shine: -0.4, hold: 0,
+    bottleOp: 0, bottle: 0, turn: 0, name: 0, shadow: 0, shine: -0.4, hold: 0,
   };
   const resetState = () =>
     Object.assign(S, {
       intro: 1, ringIn: 0, rot: 0, labels: 1, gather: 0, release: 0,
       aura: 0, burst: 0,
-      bottleOp: 0, bottle: 0, turn: 0, shadow: 0, shine: -0.4, hold: 0,
+      bottleOp: 0, bottle: 0, turn: 0, name: 0, shadow: 0, shine: -0.4, hold: 0,
     });
 
   const easePop = gsap.parseEase("power3.out");
@@ -869,9 +955,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     bottleGroup.scale.setScalar(0.6);
     scene.add(bottleGroup);
 
-    productNameLabel = makeLabel(activeProduct().name);
-    productNameLabel.scale.set(3.2, 0.62, 1);
-    productNameLabel.position.set(0, BOTTLE_Y - 3.05, 1.3);
+    productNameLabel = makeLabel(activeProduct().name, true);
+    productNameLabel.scale.set(3.8, 0.72, 1);
+    productNameLabel.position.set(0, BOTTLE_Y - 5.3, 1.3);
     productNameLabel.renderOrder = 8;
     scene.add(productNameLabel);
 
@@ -1049,7 +1135,10 @@ window.addEventListener("DOMContentLoaded", async () => {
     bottleGroup.rotation.x = -pointer.y * (turntable ? 0.08 : 0.025);
     bottleMat.uniforms.uOpacity.value = S.bottleOp;
     bottleMat.uniforms.uShine.value = turntable || !halo ? S.shine : 0.15 + S.turn * 0.9;
-    productNameLabel.material.opacity = S.bottleOp;
+    const nameProgress = showProductName ? S.name : 0;
+    productNameLabel.material.opacity = nameProgress;
+    productNameLabel.position.y = BOTTLE_Y - 5.3 + (1 - nameProgress) * 0.25;
+    productNameLabel.scale.set(3.8 * lerp(0.82, 1, nameProgress), 0.72 * lerp(0.82, 1, nameProgress), 1);
     shadowPlane.material.opacity = 0.8 * S.shadow;
     shadowPlane.scale.set(lerp(0.25, 1.05, S.shadow), 1, 1);
     contactShadow.material.opacity = S.shadow;
@@ -1089,6 +1178,10 @@ window.addEventListener("DOMContentLoaded", async () => {
         .to(S, { bottle: 1, duration: 2.1, ease: "power3.out" }, PRODUCT_START)
         .to(S, { turn: 1, duration: 2.1, ease: "power3.out" }, PRODUCT_START)
         .to(S, { shine: 1.8, duration: 1.6, ease: "power1.inOut" }, PRODUCT_START + 0.25);
+    }
+
+    if (showProductName) {
+      tl.to(S, { name: 1, duration: 0.85, ease: "back.out(1.7)" }, PRODUCT_START + 0.75);
     }
 
     tl.to(S, { aura: 1, duration: 1.2, ease: "sine.out" }, PRODUCT_START)

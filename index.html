@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ingredient Ring — Three.js Product Reveal</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=3" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="supabase-config.js" defer></script>
   <script src="assets-data.js" defer></script>
-  <script src="reveal.js" defer></script>
+  <script src="reveal.js?v=6" defer></script>
 </head>
 <body>
   <main class="workspace">
@@ -41,6 +41,10 @@
         </div>
         <label class="product-name-label" for="product-name">Product name</label>
         <input id="product-name" class="text-input" type="text" maxlength="80" />
+        <label class="product-name-toggle" for="show-product-name">
+          <input id="show-product-name" type="checkbox" />
+          <span>Animate name in reveal</span>
+        </label>
       </section>
 
       <section class="product-editor" aria-labelledby="product-title">

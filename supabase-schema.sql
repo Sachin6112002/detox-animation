@@ -4,9 +4,13 @@ create table if not exists public.products (
   ingredients jsonb not null default '[]'::jsonb,
   product_src text not null,
   product_animation text not null check (product_animation in ('soft', 'turntable', 'halo')),
+  show_product_name boolean not null default true,
   sort_order integer not null default 0,
   updated_at timestamptz not null default now()
 );
+
+alter table public.products
+  add column if not exists show_product_name boolean not null default true;
 
 grant select, insert, update, delete on public.products to anon, authenticated;
 
