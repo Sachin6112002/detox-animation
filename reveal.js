@@ -319,15 +319,6 @@ window.addEventListener("DOMContentLoaded", async () => {
     g.textBaseline = "middle";
     const top = 64 - ((lines.length - 1) * lh) / 2;
     lines.forEach((l, k) => g.fillText(l, 256, top + k * lh));
-    if (productGradient && lines.length === 1) {
-      g.beginPath();
-      g.moveTo(184, 116);
-      g.lineTo(328, 116);
-      g.strokeStyle = productGradient;
-      g.lineWidth = 3;
-      g.lineCap = "round";
-      g.stroke();
-    }
     const t = new THREE.CanvasTexture(c);
     t.minFilter = THREE.LinearFilter;
     t.generateMipmaps = false;
