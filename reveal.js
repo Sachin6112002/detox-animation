@@ -293,8 +293,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     c.height = 128;
     const g = c.getContext("2d");
     g.font = isProductName
-      ? '700 56px system-ui, -apple-system, "Segoe UI", sans-serif'
-      : '600 44px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+      ? '700 80px system-ui, -apple-system, "Segoe UI", sans-serif'
+      : '600 75px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
     const productGradient = isProductName ? g.createLinearGradient(48, 0, 464, 0) : null;
     if (productGradient) {
       productGradient.addColorStop(0, "#263d32");
@@ -335,7 +335,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       new THREE.SpriteMaterial({ map: t, transparent: true, opacity: 0, depthTest: false, depthWrite: false })
     );
     s.scale.set(1.9, 0.48, 1);
-    s.renderOrder = 8;
+    s.renderOrder = 7;
     return s;
   }
 
@@ -375,7 +375,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
     mesh.scale.set(3.8, 0.72, 1);
-    mesh.renderOrder = 8;
+    mesh.renderOrder = 12;
     return mesh;
   }
 
@@ -861,7 +861,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   /* ------------------------------------------------------------------ *
    *  Scene objects (built after textures load)
    * ------------------------------------------------------------------ */
-  const R = 4.65; // ring radius
+  const R = 5.35; // default ring radius between the product and ingredients
   const ITEM_MAX = 1.15; // largest side of an ingredient image
   const BOTTLE_H = 5.2;
   const BOTTLE_Y = 0;
@@ -897,7 +897,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       scene.add(mesh);
       const label = makeLabel(ingredient.name);
       scene.add(label);
-      items.push({ mesh, shadow, label, h, a0: -Math.PI / 2 + (i / n) * TAU });
+      items.push({ mesh, shadow, label, w, h, a0: -Math.PI / 2 + (i / n) * TAU });
     });
 
     // Soft sage motes replace the hard orbit outline.
@@ -1097,13 +1097,20 @@ window.addEventListener("DOMContentLoaded", async () => {
     camera.position.y = -pointer.y * 0.4;
     camera.lookAt(0, 0, 0);
 
+    const nameProgress = showProductName ? clamp(S.name) : 0;
+    const titleScaleX = 3.8 * lerp(0.9, 1, nameProgress);
+    const titleScaleY = 0.72 * lerp(0.9, 1, nameProgress);
+    const titleCenterY = BOTTLE_Y - 3.15 - (1 - nameProgress) * 0.25;
+
     const n = items.length;
+    const countRadiusScale = n > 11 ? Math.sqrt(n / 11) : 1;
+    const ringRadius = Math.min(R * countRadiusScale, 5.95);
     items.forEach((it, i) => {
       const sIn = seg(S.intro, i, n, 0.65);
       const g = easeGather(seg(S.gather, i, n, 0.35));
       const r = easeRelease(seg(S.release, i, n, 0.4));
 
-      const rad = R * (1 - g + r);
+      const rad = ringRadius * (1 - g + r);
       const ang = it.a0 + S.rot;
       const bob = Math.sin(S.rot * 4 + i * 1.3) * 0.08 * sIn * (1 - g);
       const z = 1.2 * Math.sin(Math.PI * g) + 1.0 * Math.sin(Math.PI * r);
@@ -1112,22 +1119,34 @@ window.addEventListener("DOMContentLoaded", async () => {
 
       const x = Math.cos(ang) * rad;
       const y = -Math.sin(ang) * rad + bob;
+
+      // Keep every ingredient and ingredient label out of the product-title
+      // zone. This also protects the title while ingredients gather or release.
+      const ingredientHalfW = it.w * sc * 0.5;
+      const ingredientHalfH = it.h * sc * 0.5;
+      const titleHalfW = titleScaleX * 0.5 + 0.12;
+      const titleHalfH = titleScaleY * 0.5 + 0.18;
+      const overlapsTitle = showProductName &&
+        Math.abs(x) < titleHalfW + ingredientHalfW &&
+        Math.abs(y - titleCenterY) < titleHalfH + ingredientHalfH;
+      const collisionOpacity = overlapsTitle ? 0 : 1;
+
       it.mesh.position.set(x, y, z);
       it.mesh.scale.setScalar(Math.max(sc, 0.0001));
       it.mesh.rotation.set(-pointer.y * 0.25, pointer.x * 0.35, 1.2 * g - 1.2 * r);
-      it.mesh.material.opacity = clamp(op);
+      it.mesh.material.opacity = clamp(op * collisionOpacity);
 
       // soft drop shadow, pushed further away the closer the item is to the camera
       const off = 0.1 + 0.14 * z;
       it.shadow.position.set(x + off, y - off * 1.6, z - 0.05);
       it.shadow.scale.setScalar(Math.max(sc, 0.0001));
       it.shadow.rotation.copy(it.mesh.rotation);
-      it.shadow.material.opacity = clamp(op) * 0.7;
+      it.shadow.material.opacity = clamp(op * collisionOpacity) * 0.7;
 
       const lo = Math.min(S.labels, sIn);
       it.label.position.set(x, y - (it.h * sc) / 2 - 0.3, z);
       const bottleClearance = 1 - S.bottleOp + S.bottleOp * clamp((rad - 3.55) / 0.25);
-      it.label.material.opacity = lo * bottleClearance;
+      it.label.material.opacity = lo * bottleClearance * collisionOpacity;
     });
 
     // drifting motes
@@ -1190,7 +1209,6 @@ window.addEventListener("DOMContentLoaded", async () => {
     bottleGroup.rotation.x = -pointer.y * (turntable ? 0.08 : 0.025);
     bottleMat.uniforms.uOpacity.value = S.bottleOp;
     bottleMat.uniforms.uShine.value = turntable || !halo ? S.shine : 0.15 + S.turn * 0.9;
-    const nameProgress = showProductName ? clamp(S.name) : 0;
     productNameLabel.material.uniforms.uProgress.value = showProductName ? S.name * 1.04 : 0;
     productNameLabel.material.uniforms.uOpacity.value = nameProgress;
     productNameLabel.position.y = BOTTLE_Y - 3.15 - (1 - nameProgress) * 0.25;
