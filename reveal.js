@@ -295,7 +295,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     const fontFamily = isProductName
       ? 'system-ui, -apple-system, "Segoe UI", sans-serif'
       : 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-    let fontSize = isProductName ? 25 : 284;
+    let fontSize = isProductName ? 25 : 36;
     const productGradient = isProductName ? g.createLinearGradient(48, 0, 464, 0) : null;
     if (productGradient) {
       productGradient.addColorStop(0, "#263d32");
@@ -303,7 +303,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       productGradient.addColorStop(1, "#718d58");
     }
     const words = text.split(/\s+/);
-    const maxTextWidth = isProductName ? 432 : 400;
+    const maxTextWidth = isProductName ? 432 : 240;
     let lines = [];
     let lh = 52;
     while (true) {
@@ -334,6 +334,10 @@ window.addEventListener("DOMContentLoaded", async () => {
       new THREE.SpriteMaterial({ map: t, transparent: true, opacity: 0, depthTest: false, depthWrite: false })
     );
     s.scale.set(1.9, 0.48, 1);
+    s.userData.textFontSize = fontSize;
+    s.userData.textureWidth = c.width;
+    s.userData.textureHeight = c.height;
+    s.userData.isProductName = isProductName;
     s.renderOrder = 7;
     return s;
   }
@@ -374,6 +378,10 @@ window.addEventListener("DOMContentLoaded", async () => {
     });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
     mesh.scale.set(3.8, 0.72, 1);
+    mesh.userData.textFontSize = label.userData.textFontSize;
+    mesh.userData.textureWidth = label.userData.textureWidth;
+    mesh.userData.textureHeight = label.userData.textureHeight;
+    mesh.userData.isProductName = label.userData.isProductName;
     mesh.renderOrder = 12;
     return mesh;
   }
@@ -862,6 +870,8 @@ window.addEventListener("DOMContentLoaded", async () => {
    * ------------------------------------------------------------------ */
   const R = 4.2; // default ring radius between the product and ingredients
   const ITEM_MAX = 1.15; // largest side of an ingredient image
+  const INGREDIENT_LABEL_FONT_SIZE_PX = 11;
+  const PRODUCT_LABEL_FONT_SIZE_PX = 14;
   const BOTTLE_H = 5.2;
   const BOTTLE_Y = 0;
 
@@ -1087,6 +1097,17 @@ window.addEventListener("DOMContentLoaded", async () => {
     return clamp((p - d) / (1 - amount), 0, 1);
   }
 
+  function labelHeightForScreenSize(label) {
+    const distance = Math.max(0.1, camera.position.distanceTo(label.position));
+    const viewHeight = 2 * distance * Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    const pixelsPerWorldUnit = Math.max(1, stageEl.clientHeight) / viewHeight;
+    const targetFontSize = label.userData.isProductName
+      ? PRODUCT_LABEL_FONT_SIZE_PX
+      : INGREDIENT_LABEL_FONT_SIZE_PX;
+    return (targetFontSize * label.userData.textureHeight) /
+      (label.userData.textFontSize * pixelsPerWorldUnit);
+  }
+
   function update(time) {
     pointer.x += (pointer.tx - pointer.x) * 0.06;
     pointer.y += (pointer.ty - pointer.y) * 0.06;
@@ -1130,6 +1151,12 @@ window.addEventListener("DOMContentLoaded", async () => {
 
       const lo = Math.min(S.labels, sIn);
       it.label.position.set(x, y - (it.h * sc) / 2 - 0.3, z);
+      const labelHeight = labelHeightForScreenSize(it.label);
+      it.label.scale.set(
+        labelHeight * it.label.userData.textureWidth / it.label.userData.textureHeight,
+        labelHeight,
+        1
+      );
       const bottleClearance = 1 - S.bottleOp + S.bottleOp * clamp((rad - 3.55) / 0.25);
       it.label.material.opacity = lo * bottleClearance;
     });
@@ -1197,7 +1224,12 @@ window.addEventListener("DOMContentLoaded", async () => {
     productNameLabel.material.uniforms.uProgress.value = showProductName ? S.name * 1.04 : 0;
     productNameLabel.material.uniforms.uOpacity.value = nameProgress;
     productNameLabel.position.y = BOTTLE_Y - 3.15 - (1 - nameProgress) * 0.25;
-    productNameLabel.scale.set(3.8 * lerp(0.9, 1, nameProgress), 0.72 * lerp(0.9, 1, nameProgress), 1);
+    const productNameHeight = labelHeightForScreenSize(productNameLabel) * lerp(0.9, 1, nameProgress);
+    productNameLabel.scale.set(
+      productNameHeight * productNameLabel.userData.textureWidth / productNameLabel.userData.textureHeight,
+      productNameHeight,
+      1
+    );
     shadowPlane.material.opacity = 0.8 * S.shadow;
     shadowPlane.scale.set(lerp(0.25, 1.05, S.shadow), 1, 1);
     contactShadow.material.opacity = S.shadow;
