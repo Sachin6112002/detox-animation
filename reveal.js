@@ -295,7 +295,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     const fontFamily = isProductName
       ? 'system-ui, -apple-system, "Segoe UI", sans-serif'
       : 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-    let fontSize = isProductName ? 30 : 46;
+    let fontSize = isProductName ? 18 : 24;
     const productGradient = isProductName ? g.createLinearGradient(48, 0, 464, 0) : null;
     if (productGradient) {
       productGradient.addColorStop(0, "#263d32");
